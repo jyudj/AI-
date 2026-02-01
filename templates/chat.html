@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>AI 多轮心理治疗周期</title>
+    <style>
+        body { font-family: Arial, sans-serif; display: flex; height: 100vh; margin: 0; background-color: #f4f4f9; }
+        
+        /* 侧边栏样式 */
+        .sidebar { width: 300px; background-color: #3f51b5; color: white; padding: 20px; box-shadow: 2px 0 5px rgba(0,0,0,0.1); display: flex; flex-direction: column; }
+        .sidebar h2 { margin-top: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.3); padding-bottom: 10px; }
+        .user-info { margin-bottom: 20px; font-size: 1.1em; }
+
+        /* 治疗周期信息 */
+        .cycle-info { margin-bottom: 20px; padding: 10px; background-color: #5c6bc0; border-radius: 5px; }
+        .cycle-info strong { display: block; margin-bottom: 5px; font-size: 1.2em; }
+        .plan-box { background-color: #f4f4f9; color: #333; padding: 10px; border-radius: 4px; font-size: 0.9em; white-space: pre-wrap; word-wrap: break-word; max-height: 150px; overflow-y: auto; }
+        .plan-title { font-size: 0.9em; margin-top: 10px; font-style: italic; }
+
+        /* 操作按钮区 */
+        .action-buttons button { width: 100%; padding: 12px 10px; margin-bottom: 10px; border: none; border-radius: 5px; background-color: #ff9800; color: white; cursor: pointer; transition: background-color 0.3s; }
+        .action-buttons button:hover { background-color: #e68900; }
+        .action-buttons a button { background-color: #9e9e9e; }
+
+
+        /* 主聊天区样式 */
+        .chat-area { flex-grow: 1; display: flex; flex-direction: column; }
+        .chat-header { padding: 10px 20px; background-color: #fff; border-bottom: 1px solid #ccc; display: flex; justify-content: space-between; align-items: center; }
+        .chat-history { flex-grow: 1; padding: 20px; overflow-y: auto; background-color: #fff; }
+        .chat-input { padding: 15px; border-top: 1px solid #ccc; background-color: #fff; display: flex; }
+        .chat-input textarea { flex-grow: 1; padding: 10px; border: 1px solid #ddd; border-radius: 5px; resize: none; margin-right: 10px; }
+        .chat-input button { padding: 10px 20px; background-color: #3f51b5; color: white; border: none; border-radius: 5px; cursor: pointer; }
+
+        /* 消息气泡样式 (保持不变) */
+        .message { margin-bottom: 15px; display: flex; }
+        .user-message { justify-content: flex-end; }
+        .ai-message { justify-content: flex-start; }
+        .message-content { max-width: 60%; padding: 10px 15px; border-radius: 18px; line-height: 1.5; position: relative; }
+        .user-message .message-content { background-color: #e3f2fd; color: #000; border-bottom-right-radius: 2px; }
+        .ai-message .message-content { background-color: #4CAF50; color: white; border-bottom-left-radius: 2px; }
+        .avatar { font-size: 24px; margin: 0 10px; }
+        .user-message .avatar { order: 2; }
+        .ai-message .avatar { order: 0; }
+        .role-name { font-size: 0.8em; color: #666; display: block; margin-top: 5px; }
+
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <h2>🔬 治疗周期管理</h2>
+        <div class="user-info">
+            欢迎, **{{ username }}**! 
+        </div>
+
+        <div class="cycle-info">
+            <strong>当前顾问：{{ current_role }}</strong>
+            <p>周期 ID: #{{ cycle_id }}</p>
+            <p>**当前轮次:** <span id="sessionNumberDisplay">第 {{ session_number }} 轮</span></p>
+
+            <p class="plan-title">上次评估制定的治疗计划：</p>
+            <div class="plan-box" id="llmPlanDisplay">
+                {{ llm_plan }}
+            </div>
+        </div>
+
+        <div class="action-buttons">
+            <button onclick="evaluateSession()">
+                ✅ 结束本轮咨询并评估
+            </button>
+            <button onclick="downloadReport('markdown')" style="background-color: #00bcd4;">
+                ⬇️ 下载本轮会话报告
+            </button>
+            <a href="{{ url_for('start_cycle_page') }}">
+                <button style="background-color: #f44336; margin-top: 20px;">
+                    🔄 结束本周期/开启新周期
+                </button>
+            </a>
+            <a href="{{ url_for('logout') }}">
+                <button style="background-color: #9e9e9e;">
+                    🚪 登出
+                </button>
+            </a>
+        </div>
+    </div>
+
+    <div class="chat-area">
+        <div class="chat-header">
+            <h3 id="currentRoleDisplay">治疗顾问：{{ current_role }}</h3>
+            <div id="statusMessage"></div>
+        </div>
+
+        <div class="chat-history" id="chatHistory">
+            </div>
+
+        <div class="chat-input">
+            <textarea id="userInput" placeholder="请输入您的问题...（Shift+Enter 换行，Enter 发送）" rows="3" onkeydown="handleKeyPress(event)"></textarea>
+            <button onclick="sendMessage()">发送</button>
+        </div>
+    </div>
+
+    <script>
+        // 从 Flask 模板获取当前状态
+        let currentCycleId = {{ cycle_id }};
+        let currentSessionNumber = {{ session_number }};
+
+        document.addEventListener('DOMContentLoaded', () => {
+            loadHistory();
+            updateStatus(`已进入治疗周期 #${currentCycleId} 的第 ${currentSessionNumber} 轮。`, false);
+        });
+
+        function updateStatus(message, isError = false) {
+            const statusDiv = document.getElementById('statusMessage');
+            statusDiv.textContent = message;
+            statusDiv.style.color = isError ? 'red' : 'green';
+        }
+
+        // ===================================
+        // 聊天交互
+        // ===================================
+
+        function appendMessage(isUser, avatar, roleName, text) {
+            const historyDiv = document.getElementById('chatHistory');
+            const className = isUser ? 'user-message' : 'ai-message';
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${className}`;
+
+            let roleDisplay = '';
+            if (!isUser) {
+                 roleDisplay = `<span class="role-name">${roleName}</span>`;
+            }
+
+            messageDiv.innerHTML = `
+                <div class="avatar">${avatar}</div>
+                <div class="message-content">
+                    ${text.replace(/\n/g, '<br>')}
+                    ${roleDisplay}
+                </div>
+            `;
+            historyDiv.appendChild(messageDiv);
+            historyDiv.scrollTop = historyDiv.scrollHeight; 
+        }
+
+        async function loadHistory() {
+            try {
+                const response = await fetch('/get_history');
+                if (response.status === 401) {
+                    window.location.href = '{{ url_for('login') }}';
+                    return;
+                }
+                const history = await response.json();
+                
+                const chatHistoryDiv = document.getElementById('chatHistory');
+                chatHistoryDiv.innerHTML = ''; // 清空聊天区
+                
+                if (history.length === 0) {
+                     // 如果是新一轮会话，显示欢迎和计划
+                     const planText = document.getElementById('llmPlanDisplay').textContent.trim();
+                     appendMessage(false, '🤖', '系统', `欢迎开始本轮（第 ${currentSessionNumber} 轮）咨询。上次评估制定的治疗重点是：\n\n**${planText}**\n\n请围绕您的核心问题开始提问。`);
+                } else {
+                    history.forEach(entry => {
+                        appendMessage(true, '👤', '用户', entry.question);
+                        appendMessage(false, entry.avatar, entry.role, entry.reply);
+                    });
+                }
+                chatHistoryDiv.scrollTop = chatHistoryDiv.scrollHeight;
+
+            } catch (error) {
+                console.error('加载历史记录失败:', error);
+            }
+        }
+
+        async function sendMessage() {
+            const question = document.getElementById('userInput').value.trim();
+            if (!question) return;
+
+            // 1. 在前端立即显示用户消息
+            appendMessage(true, '👤', '用户', question);
+            document.getElementById('userInput').value = ''; 
+
+            updateStatus('AI顾问思考中...', false);
+            
+            try {
+                // 不再需要发送 role_key，后端已经从 session 中获取
+                const response = await fetch('/get_reply', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        question: question
+                    })
+                });
+
+                if (response.status === 401) {
+                    window.location.href = '{{ url_for('login') }}';
+                    return;
+                }
+                
+                const data = await response.json();
+
+                if (response.ok) {
+                    // 2. 显示 AI 回复
+                    appendMessage(false, data.avatar, data.role_name, data.reply);
+                    updateStatus('回复成功。', false);
+                } else {
+                    updateStatus(`错误: ${data.error || '无法获取回复'}`, true);
+                }
+
+            } catch (error) {
+                updateStatus('网络或服务器连接失败。', true);
+                console.error('发送消息失败:', error);
+            }
+        }
+
+        // ===================================
+        // 治疗周期推进 (新功能)
+        // ===================================
+
+        async function evaluateSession() {
+            if (!confirm(`您确定要结束第 ${currentSessionNumber} 轮咨询，并触发 AI 评估和制定下一轮计划吗？`)) {
+                return;
+            }
+            
+            updateStatus('正在结束本轮咨询并进行 AI 评估，请稍候...', false);
+            
+            try {
+                const response = await fetch('/evaluate_session', { method: 'POST' });
+                const result = await response.json();
+
+                if (response.ok && result.success) {
+                    // 1. 更新前端状态
+                    currentSessionNumber += 1;
+                    document.getElementById('sessionNumberDisplay').textContent = `第 ${currentSessionNumber} 轮`;
+                    document.getElementById('llmPlanDisplay').textContent = result.next_plan;
+
+                    // 2. 重新加载聊天记录 (将显示新一轮的欢迎语)
+                    loadHistory();
+                    
+                    // 3. 显示评估结果给用户
+                    const evaluationAlert = `--- 第 ${currentSessionNumber - 1} 轮评估 ---\n\n` + 
+                                            `评估：${result.evaluation}\n\n` + 
+                                            `下一轮计划：${result.next_plan}`;
+                    
+                    alert("评估成功！已进入下一轮咨询。\n\n" + evaluationAlert);
+                    updateStatus(result.message, false);
+
+                } else {
+                    updateStatus(`评估失败: ${result.error}`, true);
+                    alert(`评估失败: ${result.error}`);
+                }
+            } catch (error) {
+                updateStatus('评估请求失败。', true);
+                console.error('评估失败:', error);
+            }
+        }
+        
+        // ===================================
+        // 通用功能
+        // ===================================
+
+        function downloadReport(format) {
+            // 简单的检查，确保至少有一条记录
+            if (document.getElementById('chatHistory').children.length === 0) {
+                alert("当前会话没有有效记录，无法生成报告。");
+                return;
+            }
+            // 后端 /download_report 路由将使用当前 cycle_id 和 session_number
+            window.location.href = `/download_report?format=${format}`;
+        }
+        
+        function handleKeyPress(event) {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault(); 
+                sendMessage();
+            }
+        }
+    </script>
+</body>
+</html>

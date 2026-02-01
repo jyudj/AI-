@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>登录</title>
+</head>
+<body>
+    <h1>AI 心理咨询系统 - 登录</h1>
+    {% if error %}
+        <p style="color: red;">{{ error }}</p>
+    {% endif %}
+    {% if message %}
+        <p style="color: green;">{{ message }}</p>
+    {% endif %}
+    <form method="POST">
+        <label for="username">用户名:</label>
+        <input type="text" id="username" name="username" required><br><br>
+        
+        <label for="password">密码:</label>
+        <input type="password" id="password" name="password" required><br><br>
+        
+        <input type="submit" value="登录">
+    </form>
+    <p>没有账号？ <a href="{{ url_for('register') }}">立即注册</a></p>
+</body>
+</html>

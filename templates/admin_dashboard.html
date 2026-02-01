@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>管理员控制台 - 治疗周期总览</title>
+</head>
+<body>
+    <h1>管理员控制台</h1>
+    <p>欢迎，管理员！ <a href="{{ url_for('logout') }}">登出</a></p>
+    <h2>所有治疗周期</h2>
+    <table border="1" style="width:100%; text-align: left;">
+        <tr>
+            <th>周期 ID</th>
+            <th>用户名</th>
+            <th>顾问角色</th>
+            <th>开始日期</th>
+            <th>状态</th>
+            <th>最后轮次</th>
+            <th>操作</th>
+        </tr>
+        {% for cycle in cycles %}
+        <tr>
+            <td>#{{ cycle.id }}</td>
+            <td>{{ cycle.username }}</td>
+            <td>{{ roles[cycle.role_key]['name'] }}</td>
+            <td>{{ cycle.start_date }}</td>
+            <td style="color: {% if cycle.status == 'Active' %}green{% elif cycle.status == 'Transferred_Manual_Intervention' %}red{% else %}grey{% endif %}">{{ cycle.status }}</td>
+            <td>{{ cycle.last_session_num or 0 }}</td>
+            <td>
+                <a href="{{ url_for('admin_cycle_detail', cycle_id=cycle.id) }}">查看详情/督导</a>
+            </td>
+        </tr>
+        {% endfor %}
+    </table>
+</body>
+</html>

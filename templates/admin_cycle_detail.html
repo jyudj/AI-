@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>周期 #{{ cycle.id }} 详细督导</title>
+</head>
+<body>
+    <h1>周期 #{{ cycle.id }} 详细督导</h1>
+    <p><a href="{{ url_for('admin_dashboard') }}">返回总览</a> | 
+       <a href="{{ url_for('download_report') }}?cycle_id={{ cycle.id }}">下载完整报告</a>
+    </p>
+
+    <h2>周期信息</h2>
+    <ul>
+        <li>**咨询者:** {{ cycle.username }}</li>
+        <li>**顾问角色:** {{ role_name }}</li>
+        <li>**状态:** <strong style="color: {% if cycle.status == 'Active' %}green{% elif cycle.status == 'Transferred_Manual_Intervention' %}red{% else %}grey{% endif %}">{{ cycle.status }}</strong></li>
+    </ul>
+
+    <hr>
+    
+    <h2>历次评估与计划</h2>
+    {% if summaries %}
+    {% for summary in summaries %}
+    <div style="border: 1px solid #ccc; padding: 15px; margin-bottom: 20px;">
+        <h3>第 {{ summary.session_number }} 轮总结 ({{ summary.summary_date }})</h3>
+        
+        <h4>**LLM 评估 (进展与阻碍):**</h4>
+        <pre style="white-space: pre-wrap; background: #f9f9f9; padding: 10px;">{{ summary.llm_evaluation }}</pre>
+        
+        {% if summary.session_number == summaries|length %}
+            <h4 style="color: blue;">**LLM 为下一轮（第 {{ summary.session_number + 1 }} 轮）制定的计划 (可修改):**</h4>
+            <pre id="plan_display_{{ summary.session_number }}" style="white-space: pre-wrap; background: #e3f2fd; padding: 10px;">{{ summary.llm_plan }}</pre>
+            
+            <form onsubmit="return updatePlan(event, {{ cycle.id }}, {{ summary.session_number + 1 }})">
+                <textarea name="new_plan" style="width: 100%; height: 100px;">{{ summary.llm_plan }}</textarea>
+                <button type="submit" name="action" value="update_plan">手动修改并设定下一轮计划</button>
+            </form>
+        {% else %}
+            <h4>**下一轮（第 {{ summary.session_number + 1 }} 轮）使用的计划:**</h4>
+            <pre style="white-space: pre-wrap; background: #f0f0f0; padding: 10px;">{{ summary.llm_plan }}</pre>
+        {% endif %}
+    </div>
+    {% endfor %}
+    {% else %}
+    <p>该周期尚未有任何评估记录。</p>
+    {% endif %}
+
+    <hr>
+    <h2>管理员操作/终结治疗</h2>
+    <form onsubmit="return endCycleAdmin(event, {{ cycle.id }})">
+        <h4>转诊/中止理由 (如患者状态恶化，建议转人工):</h4>
+        <textarea name="end_reason" style="width: 100%; height: 80px;" required></textarea><br>
+        <button type="submit" name="action" value="end_cycle" style="background-color: #f44336; color: white;">
+            🔴 标记周期为转诊/终结
+        </button>
+    </form>
+
+    <script>
+        // 关键：更新下一轮治疗计划
+        async function updatePlan(event, cycleId, nextSessionNumber) {
+            event.preventDefault();
+            const form = event.target;
+            const newPlan = form.elements['new_plan'].value.trim();
+            
+            if (!confirm(`确定要将周期 #${cycleId} 的下一轮（第 ${nextSessionNumber} 轮）计划修改为:\n\n${newPlan}\n\n吗？`)) {
+                return false;
+            }
+
+            try {
+                const response = await fetch(`/admin/update_plan/${cycleId}/${nextSessionNumber}`, {
+                    method: 'POST',
+                    body: new URLSearchParams({
+                        new_plan: newPlan,
+                        action: 'update_plan'
+                    })
+                });
+                const result = await response.json();
+                
+                if (response.ok) {
+                    alert(result.message);
+                    document.getElementById(`plan_display_${nextSessionNumber - 1}`).textContent = newPlan;
+                } else {
+                    alert(`更新失败: ${result.error}`);
+                }
+            } catch (error) {
+                alert(`请求失败: ${error}`);
+            }
+            return false;
+        }
+
+        // 关键：管理员终结周期
+        async function endCycleAdmin(event, cycleId) {
+            event.preventDefault();
+            const form = event.target;
+            const endReason = form.elements['end_reason'].value.trim();
+            
+            if (!confirm(`🔴 警告！您确定要终结周期 #${cycleId} 并标记为转诊吗？理由:\n\n${endReason}`)) {
+                return false;
+            }
+            
+            try {
+                const response = await fetch(`/admin/update_plan/${cycleId}/0`, { // session_number=0 仅作为占位符
+                    method: 'POST',
+                    body: new URLSearchParams({
+                        new_plan: endReason,
+                        action: 'end_cycle'
+                    })
+                });
+                const result = await response.json();
+                
+                if (response.ok) {
+                    alert(result.message);
+                    window.location.href = '{{ url_for('admin_dashboard') }}'; // 重定向到总览页
+                } else {
+                    alert(`操作失败: ${result.error}`);
+                }
+            } catch (error) {
+                alert(`请求失败: ${error}`);
+            }
+            return false;
+        }
+    </script>
+</body>
+</html>
